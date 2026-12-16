@@ -538,6 +538,13 @@ def test_mrr_multivector_rewards_consensus():
     # The consensus document ranks first overall.
     assert result["_rowid"].to_pylist()[0] == 2
 
+    # A search with no matches still contributes to the denominator.
+    with_empty = reranker.rerank_multivector([rs1, rs2, rs3, rs1.slice(0, 0)])
+    assert with_empty["_rowid"].to_pylist() == result["_rowid"].to_pylist()
+    assert with_empty["_relevance_score"].to_pylist() == pytest.approx(
+        result["_relevance_score"].to_numpy() * 3 / 4
+    )
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])

@@ -4,7 +4,6 @@
 
 from typing import Union, List, TYPE_CHECKING
 import pyarrow as pa
-import numpy as np
 
 from collections import defaultdict
 from .base import Reranker
@@ -132,12 +131,10 @@ class MRRReranker(Reranker):
                 "`search().with_row_id(True)`"
             )
 
-        mrr_score_map = defaultdict(list)
-
+        reciprocal_rank_sums = defaultdict(float)
         for result_table in vector_results:
             for rank, result_id in self._rank_fusion_ranks(result_table):
-                reciprocal_rank = 1.0 / rank
-                mrr_score_map[result_id].append(reciprocal_rank)
+                reciprocal_rank_sums[result_id] += 1.0 / rank
 
         # MRR averages the reciprocal rank across *all* ranking systems, treating
         # a system in which a document does not appear as a reciprocal rank of 0.
@@ -146,18 +143,15 @@ class MRRReranker(Reranker):
         # by a single ranking would outrank one ranked highly by every system,
         # defeating the purpose of fusing the rankings.
         num_systems = len(vector_results)
-        final_mrr_scores = {}
-        for result_id, reciprocal_ranks in mrr_score_map.items():
-            mean_rr = float(np.sum(reciprocal_ranks)) / num_systems
-            final_mrr_scores[result_id] = mean_rr
 
         combined = pa.concat_tables(vector_results, **self._concat_tables_args)
         if deduplicate:
             combined = self._deduplicate(combined)
 
-        combined_row_ids = combined["_rowid"].to_pylist()
-
-        relevance_scores = [final_mrr_scores[row_id] for row_id in combined_row_ids]
+        relevance_scores = [
+            reciprocal_rank_sums[row_id] / num_systems
+            for row_id in combined["_rowid"].to_pylist()
+        ]
         combined = combined.append_column(
             "_relevance_score", pa.array(relevance_scores, type=pa.float32())
         )
